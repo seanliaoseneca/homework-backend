@@ -6,6 +6,7 @@ import com.example.demo.dto.LeaderboardEntry;
 import com.example.demo.dto.PointsTotalResponse;
 import com.example.demo.dto.UpdateReasonRequest;
 import com.example.demo.service.PointsService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +22,7 @@ public class PointsController {
     private final PointsService pointsService;
 
     @PostMapping
-    public ResponseEntity<UserPointRecord> addPoints(@RequestBody AddPointsRequest request) {
+    public ResponseEntity<UserPointRecord> addPoints(@Valid @RequestBody AddPointsRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(pointsService.addPoints(request));
     }
 

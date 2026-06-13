@@ -57,16 +57,20 @@ services:
       JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn256m"
     volumes:
       - ./broker.conf:/home/rocketmq/rocketmq-5.1.4/conf/broker.conf
+    extra_hosts:
+      - "rmqbroker:host-gateway"
     command: sh mqbroker -c /home/rocketmq/rocketmq-5.1.4/conf/broker.conf
 
   rocketmq-console:
-    image: styletang/rocketmq-console-ng:1.0.0
+    image: apacherocketmq/rocketmq-dashboard:latest
     container_name: rocketmq-console
     restart: always
     ports:
-      - "8088:8080"
+      - "8088:8082"
     environment:
-      JAVA_OPTS: "-Drocketmq.namesrv.addr=rocketmq-namesrv:9876 -Dcom.rocketmq.sendMessageWithVIPChannel=false"
+      JAVA_OPTS: "-Drocketmq.namesrv.addr=rocketmq-namesrv:9876 -Drocketmq.config.isVIPChannel=false"
+    extra_hosts:
+      - "rmqbroker:host-gateway"
     depends_on:
       - rocketmq-namesrv
 

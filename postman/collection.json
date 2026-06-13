@@ -593,6 +593,307 @@
           }
         }
       ]
+    },
+    {
+      "name": "Suite 6 - Get Leaderboard",
+      "description": "Validates the Redis sorted-set leaderboard: descending order, live re-ranking, top-10 cap, and removal on delete. Uses a per-run prefix so assertions are on the relative order of users this run creates, robust against pre-existing seed users.",
+      "item": [
+        {
+          "name": "6.1 Seed A = 300",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.environment.set('lbPrefix', 'lb_' + Date.now() + '_');"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{lbPrefix}}A\",\n  \"amount\": 300,\n  \"reason\": \"lb_seed\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "6.2 Seed B = 500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{lbPrefix}}B\",\n  \"amount\": 500,\n  \"reason\": \"lb_seed\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "6.3 Seed C = 100",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{lbPrefix}}C\",\n  \"amount\": 100,\n  \"reason\": \"lb_seed\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "6.4 GET leaderboard - shape, order, score",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const list = pm.response.json();",
+                  "const p = pm.environment.get('lbPrefix');",
+                  "",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('body is an array', () => pm.expect(list).to.be.an('array'));",
+                  "pm.test('entries have correct schema', () => {",
+                  "  list.forEach(e => {",
+                  "    pm.expect(e.userId, 'userId').to.be.a('string');",
+                  "    pm.expect(e.total, 'total').to.be.a('number');",
+                  "  });",
+                  "});",
+                  "",
+                  "const idx = id => list.findIndex(e => e.userId === id);",
+                  "const a = idx(p + 'A'), b = idx(p + 'B'), c = idx(p + 'C');",
+                  "pm.test('all three seeded users present', () => {",
+                  "  pm.expect(a, 'A').to.be.gte(0);",
+                  "  pm.expect(b, 'B').to.be.gte(0);",
+                  "  pm.expect(c, 'C').to.be.gte(0);",
+                  "});",
+                  "pm.test('ordered by total desc: B > A > C', () => {",
+                  "  pm.expect(b, 'B before A').to.be.below(a);",
+                  "  pm.expect(a, 'A before C').to.be.below(c);",
+                  "});",
+                  "pm.test('B total is 500', () => pm.expect(list[b].total).to.eql(500));",
+                  "",
+                  "pm.test('entire leaderboard is sorted desc', () => {",
+                  "  for (let i = 1; i < list.length; i++) {",
+                  "    pm.expect(list[i].total).to.be.at.most(list[i - 1].total);",
+                  "  }",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/leaderboard",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "leaderboard"]
+            }
+          }
+        },
+        {
+          "name": "6.5 Re-rank: C += 600 (now 700)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{lbPrefix}}C\",\n  \"amount\": 600,\n  \"reason\": \"lb_rerank\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "6.6 GET leaderboard - C now outranks B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const list = pm.response.json();",
+                  "const p = pm.environment.get('lbPrefix');",
+                  "const idx = id => list.findIndex(e => e.userId === id);",
+                  "const b = idx(p + 'B'), c = idx(p + 'C');",
+                  "",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('C total updated to 700', () => {",
+                  "  pm.expect(list[c].total).to.eql(700);",
+                  "});",
+                  "pm.test('C (700) now ranks above B (500)', () => {",
+                  "  pm.expect(c, 'C before B').to.be.below(b);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/leaderboard",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "leaderboard"]
+            }
+          }
+        },
+        {
+          "name": "6.7 Top-10 cap (seeds 11 users, asserts <=10)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Seed 11 high-scoring users sequentially so the leaderboard",
+                  "// definitely holds more than 10 entries, proving the cap truncates.",
+                  "const p = pm.environment.get('lbPrefix');",
+                  "const base = pm.environment.get('baseUrl');",
+                  "function seed(i) {",
+                  "  if (i > 10) return;",
+                  "  const id = p + 'cap' + String(i).padStart(2, '0');",
+                  "  pm.sendRequest({",
+                  "    url: base + '/points',",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json' },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ userId: id, amount: 1000 + i * 1000, reason: 'lb_cap' }) }",
+                  "  }, () => seed(i + 1));",
+                  "}",
+                  "seed(0);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const list = pm.response.json();",
+                  "",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('at most 10 entries (top-10 cap enforced)', () => {",
+                  "  pm.expect(list.length).to.be.at.most(10);",
+                  "});",
+                  "pm.test('still sorted desc', () => {",
+                  "  for (let i = 1; i < list.length; i++) {",
+                  "    pm.expect(list[i].total).to.be.at.most(list[i - 1].total);",
+                  "  }",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "description": "Pre-request seeds 11 users sequentially (chained pm.sendRequest), then this GET asserts the board never exceeds 10 entries. The <=10 invariant holds regardless of seed timing.",
+            "url": {
+              "raw": "{{baseUrl}}/points/leaderboard",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "leaderboard"]
+            }
+          }
+        },
+        {
+          "name": "6.8 Delete B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/points/{{lbPrefix}}B",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "{{lbPrefix}}B"]
+            }
+          }
+        },
+        {
+          "name": "6.9 GET leaderboard - B removed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const list = pm.response.json();",
+                  "const p = pm.environment.get('lbPrefix');",
+                  "",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('deleted user B is gone from leaderboard', () => {",
+                  "  pm.expect(list.some(e => e.userId === p + 'B')).to.be.false;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/leaderboard",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "leaderboard"]
+            }
+          }
+        }
+      ]
     }
   ]
 }
