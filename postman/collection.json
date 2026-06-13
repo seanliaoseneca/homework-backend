@@ -1,0 +1,598 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "User Points Service",
+    "description": "Integration tests for POST /points and GET /points/{userId}",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Suite 1 - Add User Points",
+      "item": [
+        {
+          "name": "1.1 Add points to new user",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Unique userId per run so re-runs don't accumulate state",
+                  "pm.environment.set('userId', 'user_' + Date.now());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('has numeric id', () => pm.expect(body.id).to.be.a('number'));",
+                  "pm.test('userId matches', () => pm.expect(body.userId).to.eql(pm.environment.get('userId')));",
+                  "pm.test('amount is 100', () => pm.expect(body.amount).to.eql(100));",
+                  "pm.test('reason matches', () => pm.expect(body.reason).to.eql('signup_bonus'));",
+                  "pm.test('createdAt exists', () => pm.expect(body.createdAt).to.not.be.null);",
+                  "",
+                  "pm.environment.set('recordId', body.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"amount\": 100,\n  \"reason\": \"signup_bonus\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "1.2 Add more points to same user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('new record has different id', () => pm.expect(body.id).to.not.eql(pm.environment.get('recordId')));",
+                  "pm.test('amount is 50', () => pm.expect(body.amount).to.eql(50));",
+                  "pm.test('same userId', () => pm.expect(body.userId).to.eql(pm.environment.get('userId')));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"amount\": 50,\n  \"reason\": \"referral\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "1.3 Missing userId (negative)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is not 2xx', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([400, 422, 500]);",
+                  "});",
+                  "pm.test('error field exists', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('error');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 100,\n  \"reason\": \"missing_user\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "1.4 Missing amount (negative)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is not 2xx', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([400, 422, 500]);",
+                  "});",
+                  "pm.test('error field exists', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('error');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"reason\": \"missing_amount\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Suite 2 - Get Total Points",
+      "item": [
+        {
+          "name": "2.1 Get total (cache warm after Suite 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('userId matches', () => pm.expect(body.userId).to.eql(pm.environment.get('userId')));",
+                  "// 100 (1.1) + 50 (1.2) = 150",
+                  "pm.test('total is 150', () => pm.expect(body.total).to.eql(150));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "2.2 Get total for unknown user (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error field exists', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('error');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/ghost_user_xyz",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "ghost_user_xyz"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Suite 4 - Accumulation Correctness",
+      "item": [
+        {
+          "name": "4.1a Add 200 points (fresh user)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.environment.set('accUserId', 'acc_' + Date.now());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('amount is 200', () => pm.expect(pm.response.json().amount).to.eql(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{accUserId}}\",\n  \"amount\": 200,\n  \"reason\": \"purchase\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "4.1b Add 300 points (same user)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('amount is 300', () => pm.expect(pm.response.json().amount).to.eql(300));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{accUserId}}\",\n  \"amount\": 300,\n  \"reason\": \"review_bonus\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "4.1c Verify total = 500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total is 500', () => pm.expect(body.total).to.eql(500));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/{{accUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "{{accUserId}}"]
+            }
+          }
+        },
+        {
+          "name": "4.2a Add negative points (deduction)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// No amount validation exists today — negative amounts are accepted.",
+                  "// This test documents current behavior; add a 400 branch if validation is added.",
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('amount is -50', () => pm.expect(pm.response.json().amount).to.eql(-50));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{accUserId}}\",\n  \"amount\": -50,\n  \"reason\": \"refund\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "4.2b Verify total after deduction = 450",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total is 450', () => pm.expect(body.total).to.eql(450));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/{{accUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "{{accUserId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Suite 3 - Cache-Aside Fallback",
+      "item": [
+        {
+          "name": "3.1a Add points to cache test user",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.environment.set('cacheUserId', 'cache_' + Date.now());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{cacheUserId}}\",\n  \"amount\": 75,\n  \"reason\": \"cache_test\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "3.1b [MANUAL] Flush Redis cache key — read description",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// ─────────────────────────────────────────────────────",
+                  "// MANUAL STEP — run this before proceeding to 3.1c:",
+                  "//",
+                  "//   1. Copy the value of `cacheUserId` from the environment panel.",
+                  "//   2. Run in your terminal:",
+                  "//        docker exec -it redis redis-cli DEL points:user:<cacheUserId>",
+                  "//",
+                  "// ─────────────────────────────────────────────────────",
+                  "pm.test('Manual step placeholder — always passes', () => pm.expect(true).to.be.true);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "description": "MANUAL STEP REQUIRED before running 3.1c.\n\nFlush the Redis key:\n  docker exec -it redis redis-cli DEL points:user:<cacheUserId>\n\nReplace <cacheUserId> with the current environment variable value.",
+            "url": {
+              "raw": "{{baseUrl}}/points/{{cacheUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "{{cacheUserId}}"]
+            }
+          }
+        },
+        {
+          "name": "3.1c GET after cache flush (MySQL fallback)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('userId matches', () => pm.expect(body.userId).to.eql(pm.environment.get('cacheUserId')));",
+                  "pm.test('total correct from MySQL fallback', () => pm.expect(body.total).to.eql(75));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/{{cacheUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "{{cacheUserId}}"]
+            }
+          }
+        },
+        {
+          "name": "3.1d Second GET (cache repopulated by 3.1c)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total still 75', () => pm.expect(body.total).to.eql(75));",
+                  "// Consistency check: two consecutive GETs must agree.",
+                  "// A lower response time here vs 3.1c indicates a cache hit,",
+                  "// but that cannot be asserted — correctness is what matters."
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/points/{{cacheUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["points", "{{cacheUserId}}"]
+            }
+          }
+        }
+      ]
+    }
+  ,
+    {
+      "name": "Suite 5 - RocketMQ Message Verification",
+      "description": "Queries the RocketMQ Console REST API (port 8088) to confirm a message was published to user-points-topic after POST /points.",
+      "item": [
+        {
+          "name": "5.1 Add points (record time window for MQ query)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.environment.set('mqUserId', 'mq_' + Date.now());",
+                  "// Open the query window 500ms before the POST to avoid clock-skew misses",
+                  "pm.environment.set('mqBeginTime', Date.now() - 500);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "// Close the query window 5s after the POST to give the broker time to persist",
+                  "pm.environment.set('mqEndTime', Date.now() + 5000);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{mqUserId}}\",\n  \"amount\": 999,\n  \"reason\": \"mq_verification\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/points",
+              "host": ["{{baseUrl}}"],
+              "path": ["points"]
+            }
+          }
+        },
+        {
+          "name": "5.2 Query RocketMQ Console — assert message published",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "",
+                  "pm.test('console responded successfully (status 0)', () => {",
+                  "  pm.expect(res.status).to.eql(0);",
+                  "});",
+                  "",
+                  "pm.test('at least one message returned', () => {",
+                  "  pm.expect(res.data).to.be.an('array').with.lengthOf.above(0);",
+                  "});",
+                  "",
+                  "pm.test('message body matches published event', () => {",
+                  "  const expectedUserId = pm.environment.get('mqUserId');",
+                  "  const match = res.data.find(msg => {",
+                  "    try {",
+                  "      // rocketmq-spring-boot-starter serialises the payload as JSON",
+                  "      const body = JSON.parse(msg.body);",
+                  "      return body.userId === expectedUserId",
+                  "          && body.amount === 999",
+                  "          && body.reason === 'mq_verification';",
+                  "    } catch (e) {",
+                  "      return false;",
+                  "    }",
+                  "  });",
+                  "  pm.expect(match, 'no matching message found for userId: ' + expectedUserId).to.not.be.undefined;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "description": "RocketMQ Console REST API — queries messages published to user-points-topic within the time window captured in 5.1.\n\nIf this returns an empty data array, the broker may not yet have flushed the message. Re-run 5.2 after a short wait.",
+            "url": {
+              "raw": "{{consoleUrl}}/message/queryMessageByTopic.query?topic=user-points-topic&begin={{mqBeginTime}}&end={{mqEndTime}}",
+              "host": ["{{consoleUrl}}"],
+              "path": ["message", "queryMessageByTopic.query"],
+              "query": [
+                { "key": "topic", "value": "user-points-topic" },
+                { "key": "begin", "value": "{{mqBeginTime}}" },
+                { "key": "end", "value": "{{mqEndTime}}" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

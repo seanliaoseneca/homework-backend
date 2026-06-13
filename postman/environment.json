@@ -1,0 +1,69 @@
+{
+  "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "name": "User Points Service - Local",
+  "values": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "consoleUrl",
+      "value": "http://localhost:8088",
+      "type": "default",
+      "enabled": true,
+      "description": "RocketMQ Console NG — used by Suite 5 to verify message publication"
+    },
+    {
+      "key": "mqUserId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 5.1 pre-request script"
+    },
+    {
+      "key": "mqBeginTime",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 5.1 pre-request script"
+    },
+    {
+      "key": "mqEndTime",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 5.1 test script (after POST completes)"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 1.1 pre-request script"
+    },
+    {
+      "key": "recordId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 1.1 test script (id of first point record)"
+    },
+    {
+      "key": "accUserId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 4.1a pre-request script"
+    },
+    {
+      "key": "cacheUserId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 3.1a pre-request script — copy this value for the manual Redis DEL step"
+    }
+  ],
+  "_postman_variable_scope": "environment"
+}
