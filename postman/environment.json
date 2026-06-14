@@ -63,6 +63,34 @@
       "type": "default",
       "enabled": true,
       "description": "Set dynamically by 3.1a pre-request script — copy this value for the manual Redis DEL step"
+    },
+    {
+      "key": "reasonUserId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 7.1 pre-request script"
+    },
+    {
+      "key": "reasonRecordId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 7.1 test script (record id to update)"
+    },
+    {
+      "key": "reasonTotalBefore",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 7.1 test script (total prior to reason update; must stay unchanged)"
+    },
+    {
+      "key": "delUserId",
+      "value": "",
+      "type": "default",
+      "enabled": true,
+      "description": "Set dynamically by 8.1 pre-request script"
     }
   ],
   "_postman_variable_scope": "environment"

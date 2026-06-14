@@ -1,5 +1,7 @@
 package com.example.demo.service.impl;
 
+import com.example.demo.cache.PointsCacheRepository;
+import com.example.demo.config.PointsProperties;
 import com.example.demo.domain.UserPointRecord;
 import com.example.demo.domain.UserTotalPoints;
 import com.example.demo.dto.AddPointsRequest;
@@ -13,33 +15,27 @@ import com.example.demo.service.PointsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ZSetOperations;
+import org.apache.rocketmq.spring.support.RocketMQHeaders;
+import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
-import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class PointsServiceImpl implements PointsService {
 
-    private static final String LEADERBOARD_KEY = "leaderboard";
-    private static final String POINTS_CACHE_PREFIX = "points:user:";
-
     private final UserPointRecordRepository recordRepository;
     private final UserTotalPointsRepository totalRepository;
-    private final StringRedisTemplate redisTemplate;
+    private final PointsCacheRepository cacheRepository;
     private final RocketMQTemplate rocketMQTemplate;
     private final TransactionTemplate transactionTemplate;
+    private final PointsProperties properties;
 
     @Override
     public UserPointRecord addPoints(AddPointsRequest request) {
@@ -62,25 +58,21 @@ public class PointsServiceImpl implements PointsService {
             return record;
         });
 
-        // Step 2 (after commit): invalidate the cached total rather than SET-ing a
-        // computed value — this sidesteps the write-ordering race where two
-        // concurrent writers leave the cache permanently stale. The next GET
-        // reloads the authoritative value from MySQL. The leaderboard has no cheap
-        // reload path, so ZADD the authoritative committed total directly.
-        redisTemplate.delete(POINTS_CACHE_PREFIX + userId);
-        // CAVEAT (high concurrency): ZADD *sets* the score, so under heavy concurrent
-        // writes to the SAME user, two ZADDs can apply out of commit order and leave
-        // the board briefly behind MySQL. The leaderboard self-heals on the next write
-        // and is fully reconstructable from MySQL. Eliminating the window requires a
-        // single ordered writer (CDC/ordered-consumer) or a lazy rebuild-from-DB.
-        // See docs/CONCURRENCY.md for the full analysis and options.
-        redisTemplate.opsForZSet().add(LEADERBOARD_KEY, userId, (double) newTotal[0]);
+        // Step 2 (after commit): invalidate the cached total (the next GET reloads
+        // the authoritative value) and update the leaderboard with that total.
+        cacheRepository.evictTotal(userId);
+        cacheRepository.updateLeaderboardScore(userId, newTotal[0]);
 
-        // Step 3: publish MQ event — broker unavailability must not fail the API
+        // Step 3: publish MQ event — broker unavailability must not fail the API.
+        // The userId is set as the message KEY so events are queryable/traceable
+        // by user (and appear in the console's message list without a body fetch).
         try {
-            rocketMQTemplate.convertAndSend("user-points-topic",
-                    new PointsEventMessage(userId, request.getAmount(),
-                            request.getReason(), LocalDateTime.now()));
+            PointsEventMessage event = new PointsEventMessage(
+                    userId, request.getAmount(), request.getReason(), LocalDateTime.now());
+            rocketMQTemplate.send(properties.getMq().getTopic(),
+                    MessageBuilder.withPayload(event)
+                            .setHeader(RocketMQHeaders.KEYS, userId)
+                            .build());
         } catch (Exception e) {
             log.warn("MQ publish failed for userId={}: {}", userId, e.getMessage());
         }
@@ -90,26 +82,20 @@ public class PointsServiceImpl implements PointsService {
 
     @Override
     public PointsTotalResponse getTotalPoints(String userId) {
-        String cached = redisTemplate.opsForValue().get(POINTS_CACHE_PREFIX + userId);
-        if (cached != null) {
-            return new PointsTotalResponse(userId, Long.parseLong(cached));
-        }
-
-        UserTotalPoints total = totalRepository.findById(userId)
-                .orElseThrow(() -> new NoSuchElementException("User not found: " + userId));
-        redisTemplate.opsForValue().set(POINTS_CACHE_PREFIX + userId,
-                String.valueOf(total.getTotalPoints()));
-        return new PointsTotalResponse(userId, total.getTotalPoints());
+        // Cache-aside: serve from Redis, else load from MySQL and populate the cache.
+        return cacheRepository.getCachedTotal(userId)
+                .map(total -> new PointsTotalResponse(userId, total))
+                .orElseGet(() -> {
+                    UserTotalPoints total = totalRepository.findById(userId)
+                            .orElseThrow(() -> new NoSuchElementException("User not found: " + userId));
+                    cacheRepository.cacheTotal(userId, total.getTotalPoints());
+                    return new PointsTotalResponse(userId, total.getTotalPoints());
+                });
     }
 
     @Override
     public List<LeaderboardEntry> getLeaderboard() {
-        Set<ZSetOperations.TypedTuple<String>> tuples =
-                redisTemplate.opsForZSet().reverseRangeWithScores(LEADERBOARD_KEY, 0, 9);
-        if (tuples == null) return Collections.emptyList();
-        return tuples.stream()
-                .map(t -> new LeaderboardEntry(t.getValue(), t.getScore().longValue()))
-                .collect(Collectors.toList());
+        return cacheRepository.topN(properties.getLeaderboard().getSize());
     }
 
     @Override
@@ -119,6 +105,8 @@ public class PointsServiceImpl implements PointsService {
                 .orElseThrow(() -> new NoSuchElementException("Record not found: " + id));
         record.setReason(request.getReason());
         recordRepository.save(record);
+        // No Redis change: reason is per-record metadata and is not cached, so it
+        // cannot affect the cached total or the leaderboard. See docs/CONCURRENCY.md.
     }
 
     @Override
@@ -126,7 +114,7 @@ public class PointsServiceImpl implements PointsService {
     public void deleteUserPoints(String userId) {
         recordRepository.deleteByUserId(userId);
         totalRepository.deleteById(userId);
-        redisTemplate.delete(POINTS_CACHE_PREFIX + userId);
-        redisTemplate.opsForZSet().remove(LEADERBOARD_KEY, userId);
+        cacheRepository.evictTotal(userId);
+        cacheRepository.removeFromLeaderboard(userId);
     }
 }

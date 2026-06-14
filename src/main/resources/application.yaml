@@ -31,3 +31,12 @@ rocketmq:
   producer:
     group: points-producer-group
     send-message-timeout: 3000
+
+# Points service settings (bound to com.example.demo.config.PointsProperties)
+points:
+  cache:
+    ttl: 5m                    # TTL for the per-user total cache; bounds staleness
+  leaderboard:
+    size: 10                   # top-N returned by GET /points/leaderboard
+  mq:
+    topic: user-points-topic   # topic point-update events are published to

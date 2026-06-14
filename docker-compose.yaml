@@ -33,6 +33,7 @@ services:
   rocketmq-namesrv:
     image: apache/rocketmq:5.1.4
     container_name: rocketmq-namesrv
+    restart: always
     ports:
       - "9876:9876"
     environment:
@@ -47,6 +48,7 @@ services:
   rocketmq-broker:
     image: apache/rocketmq:5.1.4
     container_name: rocketmq-broker
+    restart: always
     depends_on:
       - rocketmq-namesrv
     ports:
