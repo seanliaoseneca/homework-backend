@@ -4,8 +4,10 @@ import com.example.demo.config.PointsProperties;
 import com.example.demo.dto.LeaderboardEntry;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +25,18 @@ public class PointsCacheRepository {
 
     private static final String LEADERBOARD_KEY = "leaderboard";
     private static final String TOTAL_CACHE_PREFIX = "points:user:";
+
+    /**
+     * {@code ZADD key GT score member}: set the member's score only if the new
+     * score is GREATER than the current one (a non-existent member is still
+     * added). Spring Data Redis' high-level {@code ZSetOperations} has no GT flag,
+     * so it is issued as a one-line server-side script. Because amounts are
+     * strictly positive, totals only increase — so a late/reordered update always
+     * carries a >= score and the highest total wins regardless of arrival order,
+     * eliminating the same-user add-ordering race.
+     */
+    private static final RedisScript<Long> ZADD_GT =
+            RedisScript.of("return redis.call('ZADD', KEYS[1], 'GT', ARGV[1], ARGV[2])", Long.class);
 
     private final StringRedisTemplate redis;
     private final PointsProperties properties;
@@ -58,22 +72,40 @@ public class PointsCacheRepository {
     // ---- leaderboard sorted set ----
 
     /**
-     * Sets a user's leaderboard score to their authoritative total.
-     * <p>
-     * CAVEAT (high concurrency): ZADD <em>sets</em> the score, so under heavy
-     * concurrent writes to the SAME user, two updates can apply out of commit
-     * order and leave the board briefly behind MySQL. It self-heals on the next
-     * write and is fully reconstructable from MySQL. Eliminating the window
-     * requires a single ordered writer (CDC/ordered-consumer) or a lazy
-     * rebuild-from-DB. See docs/CONCURRENCY.md.
+     * Updates a user's leaderboard score to their authoritative total using
+     * {@code ZADD GT}, so a smaller (older) score from a reordered post-commit
+     * write is ignored and the highest total always wins. Relies on totals being
+     * monotonic (amounts are validated {@code > 0}). See {@link #ZADD_GT}.
      */
     public void updateLeaderboardScore(String userId, long total) {
-        redis.opsForZSet().add(LEADERBOARD_KEY, userId, (double) total);
+        redis.execute(ZADD_GT, List.of(LEADERBOARD_KEY), String.valueOf(total), userId);
     }
 
     /** Removes a user from the leaderboard (ranks of the rest adjust on read). */
     public void removeFromLeaderboard(String userId) {
         redis.opsForZSet().remove(LEADERBOARD_KEY, userId);
+    }
+
+    /** Whether the leaderboard sorted set currently exists in Redis. */
+    public boolean leaderboardExists() {
+        return Boolean.TRUE.equals(redis.hasKey(LEADERBOARD_KEY));
+    }
+
+    /**
+     * Replaces the leaderboard with the given authoritative entries and applies a
+     * TTL. Called on a cache miss to rebuild from MySQL — the source of truth — so
+     * a cold/flushed Redis self-heals and any stale ghost/resurrected entry is
+     * dropped. A no-op when there is nothing to rank.
+     */
+    public void rebuildLeaderboard(List<LeaderboardEntry> entries, Duration ttl) {
+        if (entries.isEmpty()) {
+            return;
+        }
+        Set<ZSetOperations.TypedTuple<String>> tuples = entries.stream()
+                .map(e -> ZSetOperations.TypedTuple.of(e.getUserId(), (double) e.getTotal()))
+                .collect(Collectors.toSet());
+        redis.opsForZSet().add(LEADERBOARD_KEY, tuples);
+        redis.expire(LEADERBOARD_KEY, ttl);
     }
 
     /** Returns the top-N users by score, highest first. */

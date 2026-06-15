@@ -9,6 +9,7 @@ import com.example.demo.dto.LeaderboardEntry;
 import com.example.demo.dto.PointsTotalResponse;
 import com.example.demo.dto.UpdateReasonRequest;
 import com.example.demo.messaging.PointsEventMessage;
+import com.example.demo.repository.AppUserRepository;
 import com.example.demo.repository.UserPointRecordRepository;
 import com.example.demo.repository.UserTotalPointsRepository;
 import com.example.demo.service.PointsService;
@@ -16,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.apache.rocketmq.spring.support.RocketMQHeaders;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,7 @@ public class PointsServiceImpl implements PointsService {
 
     private final UserPointRecordRepository recordRepository;
     private final UserTotalPointsRepository totalRepository;
+    private final AppUserRepository appUserRepository;
     private final PointsCacheRepository cacheRepository;
     private final RocketMQTemplate rocketMQTemplate;
     private final TransactionTemplate transactionTemplate;
@@ -44,6 +47,13 @@ public class PointsServiceImpl implements PointsService {
         // transaction). The total is incremented inside the DB to avoid the
         // read-modify-write lost-update under concurrency.
         String userId = request.getUserId();
+        // Gate on the user registry before touching any state. The registry is the
+        // single authority on who may accumulate points; rejecting unknown users
+        // here (404) prevents a typo'd userId from creating an orphan balance that
+        // would also pollute the leaderboard. Provisioning is out of scope (seeded).
+        if (!appUserRepository.existsById(userId)) {
+            throw new NoSuchElementException("User not found: " + userId);
+        }
         long[] newTotal = {0L};
         UserPointRecord saved = transactionTemplate.execute(status -> {
             UserPointRecord record = new UserPointRecord(
@@ -95,7 +105,23 @@ public class PointsServiceImpl implements PointsService {
 
     @Override
     public List<LeaderboardEntry> getLeaderboard() {
-        return cacheRepository.topN(properties.getLeaderboard().getSize());
+        // Lazy rebuild from MySQL (the source of truth) when the Redis sorted set
+        // is absent — a cold Redis, an evicted key, or a flush. This makes the
+        // leaderboard reconstructable and self-healing: it also wipes any stale
+        // "ghost" (deleted user left behind by a failed post-commit ZREM) or
+        // "resurrected" entry, since the rebuild reflects only what MySQL holds.
+        // The short TTL bounds drift; incremental `ZADD GT` keeps it fresh between
+        // rebuilds. See HELP.md.
+        int size = properties.getLeaderboard().getSize();
+        if (!cacheRepository.leaderboardExists()) {
+            List<LeaderboardEntry> fromDb = totalRepository
+                    .findAllByOrderByTotalPointsDesc(PageRequest.of(0, size))
+                    .stream()
+                    .map(t -> new LeaderboardEntry(t.getUserId(), t.getTotalPoints()))
+                    .toList();
+            cacheRepository.rebuildLeaderboard(fromDb, properties.getLeaderboard().getRebuildTtl());
+        }
+        return cacheRepository.topN(size);
     }
 
     @Override
@@ -106,7 +132,7 @@ public class PointsServiceImpl implements PointsService {
         record.setReason(request.getReason());
         recordRepository.save(record);
         // No Redis change: reason is per-record metadata and is not cached, so it
-        // cannot affect the cached total or the leaderboard. See docs/CONCURRENCY.md.
+        // cannot affect the cached total or the leaderboard. See HELP.md.
     }
 
     @Override

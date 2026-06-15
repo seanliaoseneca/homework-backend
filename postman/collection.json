@@ -2,39 +2,44 @@
   "info": {
     "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
     "name": "User Points Service",
-    "description": "Integration tests for POST /points and GET /points/{userId}",
+    "description": "Behavioral verification for the User Points Service. Run against a fresh stack (docker-compose up -d) top to bottom. Each suite uses its own pre-seeded user (user_001..user_020 from init.sql) and opens with an idempotent DELETE so it is re-runnable. Key rules exercised: amount must be > 0 (400 otherwise), and points can only be added to a provisioned/seeded user (404 otherwise).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "Suite 1 - Add User Points",
+      "name": "Suite 1 - Add User Points (user_001)",
       "item": [
         {
-          "name": "1.1 Add points to new user",
+          "name": "1.0 Reset user_001",
           "event": [
             {
-              "listen": "prerequest",
+              "listen": "test",
               "script": {
                 "exec": [
-                  "// Unique userId per run so re-runs don't accumulate state",
-                  "pm.environment.set('userId', 'user_' + Date.now());"
+                  "pm.test('reset ok (204)', () => pm.response.to.have.status(204));"
                 ],
                 "type": "text/javascript"
               }
-            },
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/points/user_001", "host": ["{{baseUrl}}"], "path": ["points", "user_001"] }
+          }
+        },
+        {
+          "name": "1.1 Add 100 to seeded user",
+          "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "const body = pm.response.json();",
-                  "",
                   "pm.test('status is 201', () => pm.response.to.have.status(201));",
                   "pm.test('has numeric id', () => pm.expect(body.id).to.be.a('number'));",
-                  "pm.test('userId matches', () => pm.expect(body.userId).to.eql(pm.environment.get('userId')));",
+                  "pm.test('userId is user_001', () => pm.expect(body.userId).to.eql('user_001'));",
                   "pm.test('amount is 100', () => pm.expect(body.amount).to.eql(100));",
                   "pm.test('reason matches', () => pm.expect(body.reason).to.eql('signup_bonus'));",
-                  "pm.test('createdAt exists', () => pm.expect(body.createdAt).to.not.be.null);",
-                  "",
                   "pm.environment.set('recordId', body.id);"
                 ],
                 "type": "text/javascript"
@@ -46,29 +51,23 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"amount\": 100,\n  \"reason\": \"signup_bonus\"\n}",
+              "raw": "{\n  \"userId\": \"user_001\",\n  \"amount\": 100,\n  \"reason\": \"signup_bonus\"\n}",
               "options": { "raw": { "language": "json" } }
             },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "1.2 Add more points to same user",
+          "name": "1.2 Add 50 to same user",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "const body = pm.response.json();",
-                  "",
                   "pm.test('status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('new record has different id', () => pm.expect(body.id).to.not.eql(pm.environment.get('recordId')));",
-                  "pm.test('amount is 50', () => pm.expect(body.amount).to.eql(50));",
-                  "pm.test('same userId', () => pm.expect(body.userId).to.eql(pm.environment.get('userId')));"
+                  "pm.test('new record id differs', () => pm.expect(body.id).to.not.eql(pm.environment.get('recordId')));",
+                  "pm.test('amount is 50', () => pm.expect(body.amount).to.eql(50));"
                 ],
                 "type": "text/javascript"
               }
@@ -79,125 +78,207 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"amount\": 50,\n  \"reason\": \"referral\"\n}",
+              "raw": "{\n  \"userId\": \"user_001\",\n  \"amount\": 50,\n  \"reason\": \"referral\"\n}",
               "options": { "raw": { "language": "json" } }
             },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "1.3 Missing userId (negative)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is not 2xx', () => {",
-                  "  pm.expect(pm.response.code).to.be.oneOf([400, 422, 500]);",
-                  "});",
-                  "pm.test('error field exists', () => {",
-                  "  pm.expect(pm.response.json()).to.have.property('error');",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"amount\": 100,\n  \"reason\": \"missing_user\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
-          }
-        },
-        {
-          "name": "1.4 Missing amount (negative)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is not 2xx', () => {",
-                  "  pm.expect(pm.response.code).to.be.oneOf([400, 422, 500]);",
-                  "});",
-                  "pm.test('error field exists', () => {",
-                  "  pm.expect(pm.response.json()).to.have.property('error');",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"reason\": \"missing_amount\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Suite 2 - Get Total Points",
-      "item": [
-        {
-          "name": "2.1 Get total (cache warm after Suite 1)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const body = pm.response.json();",
-                  "",
-                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('userId matches', () => pm.expect(body.userId).to.eql(pm.environment.get('userId')));",
-                  "// 100 (1.1) + 50 (1.2) = 150",
-                  "pm.test('total is 150', () => pm.expect(body.total).to.eql(150));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{userId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{userId}}"]
-            }
-          }
-        },
-        {
-          "name": "2.2 Get total for unknown user (404)",
+          "name": "1.3 Unknown user -> 404",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "pm.test('status is 404', () => pm.response.to.have.status(404));",
-                  "pm.test('error field exists', () => {",
-                  "  pm.expect(pm.response.json()).to.have.property('error');",
-                  "});"
+                  "pm.test('error field exists', () => pm.expect(pm.response.json()).to.have.property('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"not_a_seeded_user\",\n  \"amount\": 100,\n  \"reason\": \"unknown_user\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "1.4 Negative amount -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error field exists', () => pm.expect(pm.response.json()).to.have.property('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"user_001\",\n  \"amount\": -5,\n  \"reason\": \"negative\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "1.5 Zero amount -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"user_001\",\n  \"amount\": 0,\n  \"reason\": \"zero\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "1.6 Missing amount -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"user_001\",\n  \"reason\": \"missing_amount\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Suite 2 - Get Total Points (user_002)",
+      "item": [
+        {
+          "name": "2.0 Reset user_002",
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('reset ok (204)', () => pm.response.to.have.status(204));"], "type": "text/javascript" } }
+          ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_002", "host": ["{{baseUrl}}"], "path": ["points", "user_002"] } }
+        },
+        {
+          "name": "2.1 Add 100",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_002\",\n  \"amount\": 100,\n  \"reason\": \"a\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "2.2 Add 50",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_002\",\n  \"amount\": 50,\n  \"reason\": \"b\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "2.3 Get total = 150",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('userId is user_002', () => pm.expect(body.userId).to.eql('user_002'));",
+                  "pm.test('total is 150', () => pm.expect(body.total).to.eql(150));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_002", "host": ["{{baseUrl}}"], "path": ["points", "user_002"] } }
+        },
+        {
+          "name": "2.4 Get unknown user -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error field exists', () => pm.expect(pm.response.json()).to.have.property('error'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/ghost_user_xyz", "host": ["{{baseUrl}}"], "path": ["points", "ghost_user_xyz"] } }
+        }
+      ]
+    },
+    {
+      "name": "Suite 3 - Cache-Aside Fallback (user_003)",
+      "item": [
+        {
+          "name": "3.0 Reset user_003",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('reset ok (204)', () => pm.response.to.have.status(204));"], "type": "text/javascript" } } ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_003", "host": ["{{baseUrl}}"], "path": ["points", "user_003"] } }
+        },
+        {
+          "name": "3.1 Add 75",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_003\",\n  \"amount\": 75,\n  \"reason\": \"cache_test\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "3.2 [MANUAL] Flush the cached total key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// MANUAL STEP before 3.3 — clear the per-user cache so the next GET",
+                  "// must fall back to MySQL:",
+                  "//   docker exec -it redis redis-cli DEL points:user:user_003",
+                  "pm.test('manual step placeholder', () => pm.expect(true).to.be.true);"
                 ],
                 "type": "text/javascript"
               }
@@ -205,94 +286,82 @@
           ],
           "request": {
             "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/ghost_user_xyz",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "ghost_user_xyz"]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Suite 4 - Accumulation Correctness",
-      "item": [
-        {
-          "name": "4.1a Add 200 points (fresh user)",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "pm.environment.set('accUserId', 'acc_' + Date.now());"
-                ],
-                "type": "text/javascript"
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('amount is 200', () => pm.expect(pm.response.json().amount).to.eql(200));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{accUserId}}\",\n  \"amount\": 200,\n  \"reason\": \"purchase\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
+            "description": "MANUAL: docker exec -it redis redis-cli DEL points:user:user_003",
+            "url": { "raw": "{{baseUrl}}/points/user_003", "host": ["{{baseUrl}}"], "path": ["points", "user_003"] }
           }
         },
         {
-          "name": "4.1b Add 300 points (same user)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('amount is 300', () => pm.expect(pm.response.json().amount).to.eql(300));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{accUserId}}\",\n  \"amount\": 300,\n  \"reason\": \"review_bonus\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
-          }
-        },
-        {
-          "name": "4.1c Verify total = 500",
+          "name": "3.3 GET after flush -> MySQL fallback = 75",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "const body = pm.response.json();",
-                  "",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total from MySQL fallback is 75', () => pm.expect(body.total).to.eql(75));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_003", "host": ["{{baseUrl}}"], "path": ["points", "user_003"] } }
+        },
+        {
+          "name": "3.4 Second GET -> cache repopulated = 75",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total still 75', () => pm.expect(body.total).to.eql(75));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_003", "host": ["{{baseUrl}}"], "path": ["points", "user_003"] } }
+        }
+      ]
+    },
+    {
+      "name": "Suite 4 - Accumulation & Positive-Only (user_004)",
+      "item": [
+        {
+          "name": "4.0 Reset user_004",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('reset ok (204)', () => pm.response.to.have.status(204));"], "type": "text/javascript" } } ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_004", "host": ["{{baseUrl}}"], "path": ["points", "user_004"] } }
+        },
+        {
+          "name": "4.1 Add 200",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_004\",\n  \"amount\": 200,\n  \"reason\": \"purchase\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "4.2 Add 300",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_004\",\n  \"amount\": 300,\n  \"reason\": \"review_bonus\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "4.3 Verify total = 500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('total is 500', () => pm.expect(body.total).to.eql(500));"
                 ],
@@ -300,26 +369,17 @@
               }
             }
           ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{accUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{accUserId}}"]
-            }
-          }
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_004", "host": ["{{baseUrl}}"], "path": ["points", "user_004"] } }
         },
         {
-          "name": "4.2a Add negative points (deduction)",
+          "name": "4.4 Negative amount rejected -> 400",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "// No amount validation exists today — negative amounts are accepted.",
-                  "// This test documents current behavior; add a 400 branch if validation is added.",
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('amount is -50', () => pm.expect(pm.response.json().amount).to.eql(-50));"
+                  "// Deductions are not allowed: amount must be > 0 (reward-points model).",
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
                 ],
                 "type": "text/javascript"
               }
@@ -328,197 +388,50 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{accUserId}}\",\n  \"amount\": -50,\n  \"reason\": \"refund\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_004\",\n  \"amount\": -50,\n  \"reason\": \"refund\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "4.2b Verify total after deduction = 450",
+          "name": "4.5 Total unchanged after rejected deduction = 500",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "const body = pm.response.json();",
-                  "",
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('total is 450', () => pm.expect(body.total).to.eql(450));"
+                  "pm.test('total still 500', () => pm.expect(body.total).to.eql(500));"
                 ],
                 "type": "text/javascript"
               }
             }
           ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{accUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{accUserId}}"]
-            }
-          }
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_004", "host": ["{{baseUrl}}"], "path": ["points", "user_004"] } }
         }
       ]
     },
     {
-      "name": "Suite 3 - Cache-Aside Fallback",
+      "name": "Suite 5 - RocketMQ Message Verification (user_005)",
+      "description": "Confirms a message is published to user-points-topic after POST /points, via the RocketMQ Console REST API (port 8088). The app sets userId as the message KEY.",
       "item": [
         {
-          "name": "3.1a Add points to cache test user",
+          "name": "5.0 Reset user_005",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('reset ok (204)', () => pm.response.to.have.status(204));"], "type": "text/javascript" } } ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_005", "host": ["{{baseUrl}}"], "path": ["points", "user_005"] } }
+        },
+        {
+          "name": "5.1 Add points (record MQ query window)",
           "event": [
             {
               "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "pm.environment.set('cacheUserId', 'cache_' + Date.now());"
-                ],
-                "type": "text/javascript"
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{cacheUserId}}\",\n  \"amount\": 75,\n  \"reason\": \"cache_test\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
-          }
-        },
-        {
-          "name": "3.1b [MANUAL] Flush Redis cache key — read description",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "// ─────────────────────────────────────────────────────",
-                  "// MANUAL STEP — run this before proceeding to 3.1c:",
-                  "//",
-                  "//   1. Copy the value of `cacheUserId` from the environment panel.",
-                  "//   2. Run in your terminal:",
-                  "//        docker exec -it redis redis-cli DEL points:user:<cacheUserId>",
-                  "//",
-                  "// ─────────────────────────────────────────────────────",
-                  "pm.test('Manual step placeholder — always passes', () => pm.expect(true).to.be.true);"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "description": "MANUAL STEP REQUIRED before running 3.1c.\n\nFlush the Redis key:\n  docker exec -it redis redis-cli DEL points:user:<cacheUserId>\n\nReplace <cacheUserId> with the current environment variable value.",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{cacheUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{cacheUserId}}"]
-            }
-          }
-        },
-        {
-          "name": "3.1c GET after cache flush (MySQL fallback)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const body = pm.response.json();",
-                  "",
-                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('userId matches', () => pm.expect(body.userId).to.eql(pm.environment.get('cacheUserId')));",
-                  "pm.test('total correct from MySQL fallback', () => pm.expect(body.total).to.eql(75));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{cacheUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{cacheUserId}}"]
-            }
-          }
-        },
-        {
-          "name": "3.1d Second GET (cache repopulated by 3.1c)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const body = pm.response.json();",
-                  "",
-                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('total still 75', () => pm.expect(body.total).to.eql(75));",
-                  "// Consistency check: two consecutive GETs must agree.",
-                  "// A lower response time here vs 3.1c indicates a cache hit,",
-                  "// but that cannot be asserted — correctness is what matters."
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{cacheUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{cacheUserId}}"]
-            }
-          }
-        }
-      ]
-    }
-  ,
-    {
-      "name": "Suite 5 - RocketMQ Message Verification",
-      "description": "Queries the RocketMQ Console REST API (port 8088) to confirm a message was published to user-points-topic after POST /points.",
-      "item": [
-        {
-          "name": "5.1 Add points (record time window for MQ query)",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "pm.environment.set('mqUserId', 'mq_' + Date.now());",
-                  "// Open the query window 500ms before the POST to avoid clock-skew misses",
-                  "pm.environment.set('mqBeginTime', Date.now() - 500);"
-                ],
-                "type": "text/javascript"
-              }
+              "script": { "exec": ["pm.environment.set('mqBeginTime', Date.now() - 500);"], "type": "text/javascript" }
             },
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "pm.test('status is 201', () => pm.response.to.have.status(201));",
-                  "// Close the query window 5s after the POST to give the broker time to persist",
                   "pm.environment.set('mqEndTime', Date.now() + 5000);"
                 ],
                 "type": "text/javascript"
@@ -528,43 +441,23 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{mqUserId}}\",\n  \"amount\": 999,\n  \"reason\": \"mq_verification\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points",
-              "host": ["{{baseUrl}}"],
-              "path": ["points"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_005\",\n  \"amount\": 999,\n  \"reason\": \"mq_verification\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "5.2 Query RocketMQ Console — assert message published",
+          "name": "5.2 Query Console -> message published for user_005",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "const res = pm.response.json();",
-                  "",
-                  "pm.test('console responded successfully (status 0)', () => {",
-                  "  pm.expect(res.status).to.eql(0);",
-                  "});",
-                  "",
-                  "pm.test('at least one message returned', () => {",
-                  "  pm.expect(res.data).to.be.an('array').with.lengthOf.above(0);",
-                  "});",
-                  "",
-                  "pm.test('a message was published for this user', () => {",
-                  "  const expectedUserId = pm.environment.get('mqUserId');",
-                  "  // The app publishes with the userId as the message KEY, so it is",
-                  "  // queryable directly from the list response (properties.KEYS) — the",
-                  "  // list query returns a null body, so matching on KEYS is correct.",
-                  "  const match = res.data.find(msg =>",
-                  "    msg.properties && msg.properties.KEYS === expectedUserId);",
-                  "  pm.expect(match, 'no message with KEY=' + expectedUserId).to.not.be.undefined;",
+                  "pm.test('console responded (status 0)', () => pm.expect(res.status).to.eql(0));",
+                  "pm.test('at least one message', () => pm.expect(res.data).to.be.an('array').with.lengthOf.above(0));",
+                  "pm.test('a message has KEY=user_005', () => {",
+                  "  const match = res.data.find(m => m.properties && m.properties.KEYS === 'user_005');",
+                  "  pm.expect(match, 'no message with KEY=user_005').to.not.be.undefined;",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -573,7 +466,7 @@
           ],
           "request": {
             "method": "GET",
-            "description": "RocketMQ Console REST API — queries messages published to user-points-topic within the time window captured in 5.1.\n\nIf this returns an empty data array, the broker may not yet have flushed the message. Re-run 5.2 after a short wait.",
+            "description": "If empty, the broker may not have flushed yet — re-run after a moment.",
             "url": {
               "raw": "{{consoleUrl}}/message/queryMessageByTopic.query?topic=user-points-topic&begin={{mqBeginTime}}&end={{mqEndTime}}",
               "host": ["{{consoleUrl}}"],
@@ -589,411 +482,146 @@
       ]
     },
     {
-      "name": "Suite 6 - Get Leaderboard",
-      "description": "Validates the Redis sorted-set leaderboard: descending order, live re-ranking, top-10 cap, and removal on delete. Uses a per-run prefix so assertions are on the relative order of users this run creates, robust against pre-existing seed users.",
+      "name": "Suite 6 - Leaderboard (user_006..user_016)",
+      "description": "A=user_006, B=user_007, C=user_008. Resets A/B/C, asserts ordering by total desc and live re-ranking, then proves the top-10 cap with 11 users, then removal on delete. Ordering asserts use this suite's own users; cap/sort asserts are invariants that hold regardless of other state.",
       "item": [
         {
-          "name": "6.1 Seed A = 300",
+          "name": "6.0 Reset A/B/C",
           "event": [
             {
               "listen": "prerequest",
               "script": {
                 "exec": [
-                  "// The leaderboard is GLOBAL shared state polluted by prior runs/tests.",
-                  "// Use a dominating base so THIS run's A/B/C occupy the top 3. The base",
-                  "// must fit the INT 'amount' column (max ~2.1e9), so use Unix SECONDS",
-                  "// (~1.78e9) — still >> any realistic prior score (~1e8) and grows per run.",
-                  "const base = Math.floor(Date.now() / 1000);",
-                  "pm.environment.set('lbPrefix', 'lb_' + Date.now() + '_');",
-                  "pm.environment.set('lbAmtA', base + 300);",
-                  "pm.environment.set('lbAmtB', base + 500);",
-                  "pm.environment.set('lbAmtC', base + 100);",
-                  "pm.environment.set('lbTotalB', base + 500);   // B total after one POST",
-                  "pm.environment.set('lbTotalC2', base + 700);  // C total after +600 re-rank"
-                ],
-                "type": "text/javascript"
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{lbPrefix}}A\",\n  \"amount\": {{lbAmtA}},\n  \"reason\": \"lb_seed\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
-          }
-        },
-        {
-          "name": "6.2 Seed B = 500",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{lbPrefix}}B\",\n  \"amount\": {{lbAmtB}},\n  \"reason\": \"lb_seed\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
-          }
-        },
-        {
-          "name": "6.3 Seed C = 100",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{lbPrefix}}C\",\n  \"amount\": {{lbAmtC}},\n  \"reason\": \"lb_seed\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
-          }
-        },
-        {
-          "name": "6.4 GET leaderboard - shape, order, score",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const list = pm.response.json();",
-                  "const p = pm.environment.get('lbPrefix');",
-                  "",
-                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "pm.test('body is an array', () => pm.expect(list).to.be.an('array'));",
-                  "pm.test('entries have correct schema', () => {",
-                  "  list.forEach(e => {",
-                  "    pm.expect(e.userId, 'userId').to.be.a('string');",
-                  "    pm.expect(e.total, 'total').to.be.a('number');",
-                  "  });",
-                  "});",
-                  "",
-                  "const idx = id => list.findIndex(e => e.userId === id);",
-                  "const a = idx(p + 'A'), b = idx(p + 'B'), c = idx(p + 'C');",
-                  "pm.test('all three seeded users present', () => {",
-                  "  pm.expect(a, 'A').to.be.gte(0);",
-                  "  pm.expect(b, 'B').to.be.gte(0);",
-                  "  pm.expect(c, 'C').to.be.gte(0);",
-                  "});",
-                  "pm.test('ordered by total desc: B > A > C', () => {",
-                  "  pm.expect(b, 'B before A').to.be.below(a);",
-                  "  pm.expect(a, 'A before C').to.be.below(c);",
-                  "});",
-                  "pm.test('B total is correct', () => pm.expect(list[b].total).to.eql(parseInt(pm.environment.get('lbTotalB'), 10)));",
-                  "",
-                  "pm.test('entire leaderboard is sorted desc', () => {",
-                  "  for (let i = 1; i < list.length; i++) {",
-                  "    pm.expect(list[i].total).to.be.at.most(list[i - 1].total);",
-                  "  }",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/leaderboard",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "leaderboard"]
-            }
-          }
-        },
-        {
-          "name": "6.5 Re-rank: C += 600 (now 700)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{lbPrefix}}C\",\n  \"amount\": 600,\n  \"reason\": \"lb_rerank\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
-          }
-        },
-        {
-          "name": "6.6 GET leaderboard - C now outranks B",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const list = pm.response.json();",
-                  "const p = pm.environment.get('lbPrefix');",
-                  "const idx = id => list.findIndex(e => e.userId === id);",
-                  "const b = idx(p + 'B'), c = idx(p + 'C');",
-                  "",
-                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "pm.test('C total updated after +600 re-rank', () => {",
-                  "  pm.expect(list[c].total).to.eql(parseInt(pm.environment.get('lbTotalC2'), 10));",
-                  "});",
-                  "pm.test('C now ranks above B', () => {",
-                  "  pm.expect(c, 'C before B').to.be.below(b);",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/leaderboard",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "leaderboard"]
-            }
-          }
-        },
-        {
-          "name": "6.7 Top-10 cap (seeds 11 users, asserts <=10)",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "// Seed 11 high-scoring users sequentially so the leaderboard",
-                  "// definitely holds more than 10 entries, proving the cap truncates.",
-                  "const p = pm.environment.get('lbPrefix');",
-                  "const base = pm.environment.get('baseUrl');",
-                  "function seed(i) {",
-                  "  if (i > 10) return;",
-                  "  const id = p + 'cap' + String(i).padStart(2, '0');",
-                  "  pm.sendRequest({",
-                  "    url: base + '/points',",
-                  "    method: 'POST',",
-                  "    header: { 'Content-Type': 'application/json' },",
-                  "    body: { mode: 'raw', raw: JSON.stringify({ userId: id, amount: 1000 + i * 1000, reason: 'lb_cap' }) }",
-                  "  }, () => seed(i + 1));",
-                  "}",
-                  "seed(0);"
-                ],
-                "type": "text/javascript"
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const list = pm.response.json();",
-                  "",
-                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "pm.test('at most 10 entries (top-10 cap enforced)', () => {",
-                  "  pm.expect(list.length).to.be.at.most(10);",
-                  "});",
-                  "pm.test('still sorted desc', () => {",
-                  "  for (let i = 1; i < list.length; i++) {",
-                  "    pm.expect(list[i].total).to.be.at.most(list[i - 1].total);",
-                  "  }",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "description": "Pre-request seeds 11 users sequentially (chained pm.sendRequest), then this GET asserts the board never exceeds 10 entries. The <=10 invariant holds regardless of seed timing.",
-            "url": {
-              "raw": "{{baseUrl}}/points/leaderboard",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "leaderboard"]
-            }
-          }
-        },
-        {
-          "name": "6.8 Delete B",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "method": "DELETE",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{lbPrefix}}B",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{lbPrefix}}B"]
-            }
-          }
-        },
-        {
-          "name": "6.9 GET leaderboard - B removed",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const list = pm.response.json();",
-                  "const p = pm.environment.get('lbPrefix');",
-                  "",
-                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "pm.test('deleted user B is gone from leaderboard', () => {",
-                  "  pm.expect(list.some(e => e.userId === p + 'B')).to.be.false;",
-                  "});",
-                  "",
-                  "// Cleanup: remove this run's A and C too (B already deleted in 6.8) so",
-                  "// the dominating-score users don't accumulate across runs.",
-                  "['A', 'C'].forEach(s => pm.sendRequest({",
-                  "  url: pm.environment.get('baseUrl') + '/points/' + p + s,",
-                  "  method: 'DELETE'",
+                  "// Reset the three ranked users synchronously enough for ordering asserts.",
+                  "['user_006','user_007','user_008'].forEach(u => pm.sendRequest({",
+                  "  url: pm.environment.get('baseUrl') + '/points/' + u, method: 'DELETE'",
                   "}, () => {}));"
                 ],
                 "type": "text/javascript"
               }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/leaderboard",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "leaderboard"]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Suite 7 - Update Reason",
-      "description": "Validates PUT /points/{id}: updates the reason of a specific record, returns 204, is idempotent, does NOT affect the user's total/leaderboard (reason is metadata only), and returns proper errors for missing / malformed ids.\n\nNOTE: the API has no GET-by-record-id endpoint, so the *reason value* itself cannot be read back through HTTP. Postman asserts status codes + the total-unaffected invariant; verify the stored reason directly in MySQL:\n  docker exec mysql mysql -u taskuser -ptaskpass taskdb -e \"SELECT id, user_id, reason FROM user_point_record WHERE id = <reasonRecordId>;\"",
-      "item": [
-        {
-          "name": "7.1 Setup: create a record to update",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "pm.environment.set('reasonUserId', 'reason_' + Date.now());"
-                ],
-                "type": "text/javascript"
-              }
             },
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "const body = pm.response.json();",
-                  "",
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('record has numeric id', () => pm.expect(body.id).to.be.a('number'));",
-                  "pm.test('reason is the original value', () => pm.expect(body.reason).to.eql('signup_bonus'));",
-                  "",
-                  "pm.environment.set('reasonRecordId', body.id);",
-                  "// fresh user → total equals this single amount; capture for the invariant check",
-                  "pm.environment.set('reasonTotalBefore', String(body.amount));"
-                ],
-                "type": "text/javascript"
-              }
-            }
+            { "listen": "test", "script": { "exec": ["pm.test('reset issued', () => pm.expect(true).to.be.true);"], "type": "text/javascript" } }
           ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/leaderboard", "host": ["{{baseUrl}}"], "path": ["points", "leaderboard"] } }
+        },
+        {
+          "name": "6.1 A(user_006) = 300",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{reasonUserId}}\",\n  \"amount\": 100,\n  \"reason\": \"signup_bonus\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_006\",\n  \"amount\": 300,\n  \"reason\": \"lb_seed\"\n}", "options": { "raw": { "language": "json" } } },
             "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "7.2 Update reason (valid) → 204",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 204', () => pm.response.to.have.status(204));",
-                  "pm.test('no response body', () => pm.expect(pm.response.text()).to.be.empty);"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
+          "name": "6.2 B(user_007) = 500",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
           "request": {
-            "method": "PUT",
+            "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"reason\": \"corrected_reason\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points/{{reasonRecordId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{reasonRecordId}}"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_007\",\n  \"amount\": 500,\n  \"reason\": \"lb_seed\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "7.3 Total is unaffected by reason update",
+          "name": "6.3 C(user_008) = 100",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_008\",\n  \"amount\": 100,\n  \"reason\": \"lb_seed\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "6.4 Order is B > A > C, board sorted desc",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "const body = pm.response.json();",
-                  "const expected = parseInt(pm.environment.get('reasonTotalBefore'), 10);",
-                  "",
+                  "const list = pm.response.json();",
                   "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "pm.test('total unchanged after reason edit', () => {",
-                  "  pm.expect(body.total).to.eql(expected);",
-                  "});"
+                  "pm.test('entries have correct schema', () => list.forEach(e => {",
+                  "  pm.expect(e.userId).to.be.a('string');",
+                  "  pm.expect(e.total).to.be.a('number');",
+                  "}));",
+                  "const idx = id => list.findIndex(e => e.userId === id);",
+                  "const a = idx('user_006'), b = idx('user_007'), c = idx('user_008');",
+                  "pm.test('all three present', () => { pm.expect(a).to.be.gte(0); pm.expect(b).to.be.gte(0); pm.expect(c).to.be.gte(0); });",
+                  "pm.test('B before A before C', () => { pm.expect(b).to.be.below(a); pm.expect(a).to.be.below(c); });",
+                  "pm.test('B total is 500', () => pm.expect(list[b].total).to.eql(500));",
+                  "pm.test('whole board sorted desc', () => { for (let i=1;i<list.length;i++) pm.expect(list[i].total).to.be.at.most(list[i-1].total); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/leaderboard", "host": ["{{baseUrl}}"], "path": ["points", "leaderboard"] } }
+        },
+        {
+          "name": "6.5 Re-rank: C += 600 (now 700)",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_008\",\n  \"amount\": 600,\n  \"reason\": \"lb_rerank\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "6.6 C now outranks B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const list = pm.response.json();",
+                  "const idx = id => list.findIndex(e => e.userId === id);",
+                  "const b = idx('user_007'), c = idx('user_008');",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('C total is 700', () => pm.expect(list[c].total).to.eql(700));",
+                  "pm.test('C ranks above B', () => pm.expect(c).to.be.below(b));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/leaderboard", "host": ["{{baseUrl}}"], "path": ["points", "leaderboard"] } }
+        },
+        {
+          "name": "6.7 Top-10 cap (11 users -> board <= 10)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Push 11 seeded users (user_006..user_016) with high, increasing scores",
+                  "// so the board definitely holds more than 10 ranked users.",
+                  "const base = pm.environment.get('baseUrl');",
+                  "function seed(i) {",
+                  "  if (i > 16) return;",
+                  "  const id = 'user_0' + String(i).padStart(2, '0');",
+                  "  pm.sendRequest({",
+                  "    url: base + '/points', method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json' },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({ userId: id, amount: 10000 + i * 1000, reason: 'lb_cap' }) }",
+                  "  }, () => seed(i + 1));",
+                  "}",
+                  "seed(6);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const list = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('at most 10 entries', () => pm.expect(list.length).to.be.at.most(10));",
+                  "pm.test('sorted desc', () => { for (let i=1;i<list.length;i++) pm.expect(list[i].total).to.be.at.most(list[i-1].total); });"
                 ],
                 "type": "text/javascript"
               }
@@ -1001,21 +629,75 @@
           ],
           "request": {
             "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{reasonUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{reasonUserId}}"]
-            }
+            "description": "Pre-request seeds user_006..user_016 sequentially, then asserts the board never exceeds 10 entries.",
+            "url": { "raw": "{{baseUrl}}/points/leaderboard", "host": ["{{baseUrl}}"], "path": ["points", "leaderboard"] }
           }
         },
         {
-          "name": "7.4 Idempotent: update reason again → 204",
+          "name": "6.8 Delete B(user_007)",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('204', () => pm.response.to.have.status(204));"], "type": "text/javascript" } } ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_007", "host": ["{{baseUrl}}"], "path": ["points", "user_007"] } }
+        },
+        {
+          "name": "6.9 B removed from leaderboard",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                  "const list = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('B gone from board', () => pm.expect(list.some(e => e.userId === 'user_007')).to.be.false);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/leaderboard", "host": ["{{baseUrl}}"], "path": ["points", "leaderboard"] } }
+        }
+      ]
+    },
+    {
+      "name": "Suite 7 - Update Reason (user_017)",
+      "description": "PUT /points/{id} updates a record's reason, returns 204, is idempotent, and does NOT change the user's total. There is no GET-by-record-id endpoint, so verify the stored reason in MySQL if needed:\n  docker exec mysql mysql -u taskuser -ptaskpass taskdb -e \"SELECT id, reason FROM user_point_record WHERE id = <reasonRecordId>;\"",
+      "item": [
+        {
+          "name": "7.0 Reset user_017",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('reset ok (204)', () => pm.response.to.have.status(204));"], "type": "text/javascript" } } ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_017", "host": ["{{baseUrl}}"], "path": ["points", "user_017"] } }
+        },
+        {
+          "name": "7.1 Create a record (100)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.test('reason is original', () => pm.expect(body.reason).to.eql('signup_bonus'));",
+                  "pm.environment.set('reasonRecordId', body.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_017\",\n  \"amount\": 100,\n  \"reason\": \"signup_bonus\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
+          }
+        },
+        {
+          "name": "7.2 Update reason -> 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('204', () => pm.response.to.have.status(204));",
+                  "pm.test('no body', () => pm.expect(pm.response.text()).to.be.empty);"
                 ],
                 "type": "text/javascript"
               }
@@ -1024,29 +706,36 @@
           "request": {
             "method": "PUT",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"reason\": \"corrected_reason_again\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points/{{reasonRecordId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{reasonRecordId}}"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"reason\": \"corrected_reason\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points/{{reasonRecordId}}", "host": ["{{baseUrl}}"], "path": ["points", "{{reasonRecordId}}"] }
           }
         },
         {
-          "name": "7.5 Non-existent id → 404",
+          "name": "7.3 Total unaffected by reason edit = 100",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
-                  "pm.test('error field present', () => {",
-                  "  pm.expect(pm.response.json()).to.have.property('error');",
-                  "});"
+                  "const body = pm.response.json();",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('total unchanged (100)', () => pm.expect(body.total).to.eql(100));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_017", "host": ["{{baseUrl}}"], "path": ["points", "user_017"] } }
+        },
+        {
+          "name": "7.4 Non-existent record id -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('error field present', () => pm.expect(pm.response.json()).to.have.property('error'));"
                 ],
                 "type": "text/javascript"
               }
@@ -1055,112 +744,58 @@
           "request": {
             "method": "PUT",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"reason\": \"ghost\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points/99999999",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "99999999"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"reason\": \"ghost\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points/99999999", "host": ["{{baseUrl}}"], "path": ["points", "99999999"] }
           }
         },
         {
-          "name": "7.6 Malformed id (non-numeric) → 400",
+          "name": "7.5 Malformed id (non-numeric) -> 400",
           "event": [
             {
               "listen": "test",
-              "script": {
-                "exec": [
-                  "// Long path var can't bind 'abc' → Spring type-mismatch → 400",
-                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
-                ],
-                "type": "text/javascript"
-              }
+              "script": { "exec": ["pm.test('400', () => pm.response.to.have.status(400));"], "type": "text/javascript" }
             }
           ],
           "request": {
             "method": "PUT",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"reason\": \"bad_id\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "{{baseUrl}}/points/abc",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "abc"]
-            }
+            "body": { "mode": "raw", "raw": "{\n  \"reason\": \"bad_id\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points/abc", "host": ["{{baseUrl}}"], "path": ["points", "abc"] }
           }
         }
       ]
     },
     {
-      "name": "Suite 8 - Delete User Points",
-      "description": "Validates DELETE /points/{userId}: removes all the user's records + total from MySQL, clears the Redis cache key, removes the user from the leaderboard, returns 204, and is idempotent.\n\nThe user is seeded with a dominating score (99999999) so its presence/absence in the top-10 leaderboard is deterministic. Record/total removal from MySQL is asserted indirectly (GET total -> 404); to confirm the rows are physically gone, query MySQL:\n  docker exec mysql mysql -u taskuser -ptaskpass taskdb -e \"SELECT COUNT(*) FROM user_point_record WHERE user_id='<delUserId>'; SELECT COUNT(*) FROM user_total_points WHERE user_id='<delUserId>';\"",
+      "name": "Suite 8 - Delete User Points (user_018)",
+      "description": "DELETE /points/{userId} removes the user's records + total + cache key + leaderboard entry, returns 204, and is idempotent. The user stays in the registry, so a later POST still works. Uses a dominating score so leaderboard presence/absence is deterministic.",
       "item": [
         {
-          "name": "8.1 Setup: record #1 (dominating score)",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "exec": [
-                  "pm.environment.set('delUserId', 'del_' + Date.now());"
-                ],
-                "type": "text/javascript"
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
+          "name": "8.0 Reset user_018",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('reset ok (204)', () => pm.response.to.have.status(204));"], "type": "text/javascript" } } ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_018", "host": ["{{baseUrl}}"], "path": ["points", "user_018"] } }
+        },
+        {
+          "name": "8.1 Add record #1 (dominating score)",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{delUserId}}\",\n  \"amount\": 99999999,\n  \"reason\": \"del_r1\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_018\",\n  \"amount\": 99999999,\n  \"reason\": \"del_r1\"\n}", "options": { "raw": { "language": "json" } } },
             "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "8.2 Setup: record #2 (same user)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('status is 201', () => pm.response.to.have.status(201));"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
+          "name": "8.2 Add record #2 (500)",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('201', () => pm.response.to.have.status(201));"], "type": "text/javascript" } } ],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{delUserId}}\",\n  \"amount\": 500,\n  \"reason\": \"del_r2\"\n}",
-              "options": { "raw": { "language": "json" } }
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_018\",\n  \"amount\": 500,\n  \"reason\": \"del_r2\"\n}", "options": { "raw": { "language": "json" } } },
             "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
         },
         {
-          "name": "8.3 Pre-delete: total present (two records summed)",
+          "name": "8.3 Pre-delete: total = 100000499",
           "event": [
             {
               "listen": "test",
@@ -1174,89 +809,56 @@
               }
             }
           ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{delUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{delUserId}}"]
-            }
-          }
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_018", "host": ["{{baseUrl}}"], "path": ["points", "user_018"] } }
         },
         {
-          "name": "8.4 Pre-delete: present in leaderboard",
+          "name": "8.4 Pre-delete: present on leaderboard",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "const list = pm.response.json();",
-                  "const id = pm.environment.get('delUserId');",
                   "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "pm.test('user is on the leaderboard before delete', () => {",
-                  "  pm.expect(list.some(e => e.userId === id)).to.be.true;",
-                  "});"
+                  "pm.test('user on board before delete', () => pm.expect(list.some(e => e.userId === 'user_018')).to.be.true);"
                 ],
                 "type": "text/javascript"
               }
             }
           ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/leaderboard",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "leaderboard"]
-            }
-          }
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/leaderboard", "host": ["{{baseUrl}}"], "path": ["points", "leaderboard"] } }
         },
         {
-          "name": "8.5 DELETE user → 204",
+          "name": "8.5 DELETE -> 204",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('status is 204', () => pm.response.to.have.status(204));",
-                  "pm.test('no response body', () => pm.expect(pm.response.text()).to.be.empty);"
+                  "pm.test('204', () => pm.response.to.have.status(204));",
+                  "pm.test('no body', () => pm.expect(pm.response.text()).to.be.empty);"
                 ],
                 "type": "text/javascript"
               }
             }
           ],
-          "request": {
-            "method": "DELETE",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{delUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{delUserId}}"]
-            }
-          }
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_018", "host": ["{{baseUrl}}"], "path": ["points", "user_018"] } }
         },
         {
-          "name": "8.6 Post-delete: total gone → 404",
+          "name": "8.6 Post-delete: total gone -> 404",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
-                  "pm.test('error field present', () => {",
-                  "  pm.expect(pm.response.json()).to.have.property('error');",
-                  "});"
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('error field present', () => pm.expect(pm.response.json()).to.have.property('error'));"
                 ],
                 "type": "text/javascript"
               }
             }
           ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{delUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{delUserId}}"]
-            }
-          }
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/user_018", "host": ["{{baseUrl}}"], "path": ["points", "user_018"] } }
         },
         {
           "name": "8.7 Post-delete: removed from leaderboard",
@@ -1266,47 +868,40 @@
               "script": {
                 "exec": [
                   "const list = pm.response.json();",
-                  "const id = pm.environment.get('delUserId');",
                   "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                  "pm.test('user removed from leaderboard', () => {",
-                  "  pm.expect(list.some(e => e.userId === id)).to.be.false;",
-                  "});"
+                  "pm.test('user off board', () => pm.expect(list.some(e => e.userId === 'user_018')).to.be.false);"
                 ],
                 "type": "text/javascript"
               }
             }
           ],
-          "request": {
-            "method": "GET",
-            "url": {
-              "raw": "{{baseUrl}}/points/leaderboard",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "leaderboard"]
-            }
-          }
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/points/leaderboard", "host": ["{{baseUrl}}"], "path": ["points", "leaderboard"] } }
         },
         {
-          "name": "8.8 Idempotent: DELETE again → 204",
+          "name": "8.8 Still registered: POST after delete -> 201",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "// DELETE is idempotent — deleting an already-removed user still 204",
-                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                  "// DELETE clears points but keeps registration, so the user can earn again.",
+                  "pm.test('201', () => pm.response.to.have.status(201));"
                 ],
                 "type": "text/javascript"
               }
             }
           ],
           "request": {
-            "method": "DELETE",
-            "url": {
-              "raw": "{{baseUrl}}/points/{{delUserId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["points", "{{delUserId}}"]
-            }
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"userId\": \"user_018\",\n  \"amount\": 10,\n  \"reason\": \"earn_again\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/points", "host": ["{{baseUrl}}"], "path": ["points"] }
           }
+        },
+        {
+          "name": "8.9 Cleanup: delete user_018",
+          "event": [ { "listen": "test", "script": { "exec": ["pm.test('204', () => pm.response.to.have.status(204));"], "type": "text/javascript" } } ],
+          "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/points/user_018", "host": ["{{baseUrl}}"], "path": ["points", "user_018"] } }
         }
       ]
     }

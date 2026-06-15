@@ -8,6 +8,7 @@ import com.example.demo.dto.AddPointsRequest;
 import com.example.demo.dto.LeaderboardEntry;
 import com.example.demo.dto.PointsTotalResponse;
 import com.example.demo.dto.UpdateReasonRequest;
+import com.example.demo.repository.AppUserRepository;
 import com.example.demo.repository.UserPointRecordRepository;
 import com.example.demo.repository.UserTotalPointsRepository;
 import com.example.demo.service.impl.PointsServiceImpl;
@@ -17,11 +18,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.Message;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -29,6 +32,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -53,6 +57,8 @@ class PointsServiceImplTest {
     @Mock
     private UserTotalPointsRepository totalRepository;
     @Mock
+    private AppUserRepository appUserRepository;
+    @Mock
     private PointsCacheRepository cacheRepository;
     @Mock
     private RocketMQTemplate rocketMQTemplate;
@@ -65,7 +71,7 @@ class PointsServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new PointsServiceImpl(recordRepository, totalRepository,
+        service = new PointsServiceImpl(recordRepository, totalRepository, appUserRepository,
                 cacheRepository, rocketMQTemplate, transactionTemplate, properties);
     }
 
@@ -90,6 +96,7 @@ class PointsServiceImplTest {
     @Test
     void addPoints_incrementsTotalAtomically_evictsCache_updatesLeaderboard_publishes() {
         runTransactionInline();
+        when(appUserRepository.existsById("u1")).thenReturn(true);
         when(totalRepository.findById("u1"))
                 .thenReturn(Optional.of(new UserTotalPoints("u1", 150L)));
 
@@ -115,6 +122,7 @@ class PointsServiceImplTest {
     @Test
     void addPoints_doesNotSetCacheDirectly() {
         runTransactionInline();
+        when(appUserRepository.existsById("u1")).thenReturn(true);
         when(totalRepository.findById("u1"))
                 .thenReturn(Optional.of(new UserTotalPoints("u1", 100L)));
 
@@ -128,6 +136,7 @@ class PointsServiceImplTest {
     @Test
     void addPoints_mqPublishFailure_doesNotPropagate_andStateAlreadyPersisted() {
         runTransactionInline();
+        when(appUserRepository.existsById("u1")).thenReturn(true);
         when(totalRepository.findById("u1"))
                 .thenReturn(Optional.of(new UserTotalPoints("u1", 100L)));
         doThrow(new RuntimeException("broker down"))
@@ -141,6 +150,20 @@ class PointsServiceImplTest {
         verify(totalRepository).upsertAddPoints("u1", 100L);
         verify(cacheRepository).evictTotal("u1");
         verify(cacheRepository).updateLeaderboardScore("u1", 100L);
+    }
+
+    @Test
+    void addPoints_unknownUser_throwsNotFound_andTouchesNothing() {
+        // Not in the registry -> rejected before any state is touched: no transaction,
+        // no record, no total increment, no cache/leaderboard write, no MQ publish.
+        when(appUserRepository.existsById("ghost")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.addPoints(addRequest("ghost", 100, "r")))
+                .isInstanceOf(NoSuchElementException.class)
+                .hasMessageContaining("ghost");
+
+        verifyNoInteractions(transactionTemplate, recordRepository, totalRepository,
+                cacheRepository, rocketMQTemplate);
     }
 
     // ---- getTotalPoints (cache-aside) ----
@@ -183,7 +206,8 @@ class PointsServiceImplTest {
     // ---- getLeaderboard ----
 
     @Test
-    void getLeaderboard_returnsTopNFromCache() {
+    void getLeaderboard_whenPresent_returnsTopNFromCache_withoutRebuild() {
+        when(cacheRepository.leaderboardExists()).thenReturn(true);
         List<LeaderboardEntry> top = List.of(
                 new LeaderboardEntry("a", 900L),
                 new LeaderboardEntry("b", 800L));
@@ -193,6 +217,27 @@ class PointsServiceImplTest {
 
         assertThat(result).isEqualTo(top);
         verify(cacheRepository).topN(10);
+        verify(cacheRepository, never()).rebuildLeaderboard(anyList(), any(Duration.class));
+        verifyNoInteractions(totalRepository);
+    }
+
+    @Test
+    void getLeaderboard_whenMissing_rebuildsFromDb_thenReturnsTopN() {
+        when(cacheRepository.leaderboardExists()).thenReturn(false);
+        when(totalRepository.findAllByOrderByTotalPointsDesc(any(Pageable.class)))
+                .thenReturn(List.of(new UserTotalPoints("a", 900L), new UserTotalPoints("b", 800L)));
+        List<LeaderboardEntry> top = List.of(
+                new LeaderboardEntry("a", 900L),
+                new LeaderboardEntry("b", 800L));
+        when(cacheRepository.topN(10)).thenReturn(top);
+
+        List<LeaderboardEntry> result = service.getLeaderboard();
+
+        // rebuilt from the DB top-N (mapped to entries) before reading back
+        verify(cacheRepository).rebuildLeaderboard(
+                eq(List.of(new LeaderboardEntry("a", 900L), new LeaderboardEntry("b", 800L))),
+                eq(properties.getLeaderboard().getRebuildTtl()));
+        assertThat(result).isEqualTo(top);
     }
 
     // ---- updateReason ----

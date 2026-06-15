@@ -45,12 +45,28 @@ public class PointsProperties {
         /** Number of top users returned by GET /points/leaderboard. */
         private int size = 10;
 
+        /**
+         * TTL applied to the leaderboard sorted set when it is rebuilt from MySQL
+         * on a cache miss. Bounds how long the board can drift from the source of
+         * truth before the next read reconciles it; incremental {@code ZADD GT}
+         * keeps it fresh in between.
+         */
+        private Duration rebuildTtl = Duration.ofSeconds(30);
+
         public int getSize() {
             return size;
         }
 
         public void setSize(int size) {
             this.size = size;
+        }
+
+        public Duration getRebuildTtl() {
+            return rebuildTtl;
+        }
+
+        public void setRebuildTtl(Duration rebuildTtl) {
+            this.rebuildTtl = rebuildTtl;
         }
     }
 
